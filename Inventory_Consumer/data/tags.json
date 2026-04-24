@@ -1,0 +1,70 @@
+{
+  "hierarchy": {
+    "Clothes": {
+      "Ethnic Wear": {
+        "Saree": [
+          "Silk",
+          "Cotton"
+        ],
+        "Lehenga": [
+          "Bridal",
+          "Party Wear"
+        ],
+        "Kurta Sets": [
+          "Anarkali",
+          "Straight"
+        ]
+      },
+      "Western Wear": {
+        "Dresses": [
+          "Maxi",
+          "Midi"
+        ],
+        "Tops": [
+          "T-Shirts",
+          "Shirts"
+        ],
+        "churidar": [
+          "tight-fitting"
+        ]
+      },
+      "test": {}
+    },
+    "Food": {
+      "Snacks": {
+        "Chips": [
+          "Potato",
+          "Banana"
+        ]
+      }
+    },
+    "Silver": {
+      "Jewelry": {
+        "Necklaces": [
+          "Choker",
+          "Long"
+        ],
+        "Rings": [
+          "Engagement",
+          "Casual"
+        ]
+      }
+    },
+    "Clothing": {
+      "Saree": {},
+      "womens Ware": {
+        "Sarees": [
+          "linga"
+        ]
+      }
+    }
+  },
+  "customTags": [
+    "Handloom",
+    "Summer",
+    "Sale",
+    "Premium",
+    "Embroidered",
+    "sams"
+  ]
+}

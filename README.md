@@ -1,2 +1,0 @@
-# Inventory
-Inventory app
