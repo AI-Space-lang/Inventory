@@ -63,10 +63,12 @@ export interface Order {
   city: string;
   zip_code: string;
   total_amount: number;
+  seller_id?: string;
   status: string;
   order_source: 'manual' | 'storefront';
   payment_method?: 'card' | 'cash' | 'direct';
   amount_received?: number;
+  pricing_breakdown?: Record<string, number>;
   items: any[];
   created_at: string;
 }

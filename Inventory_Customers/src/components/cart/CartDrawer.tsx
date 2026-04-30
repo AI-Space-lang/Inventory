@@ -8,6 +8,7 @@ import Image from "next/image";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
+import { formatPrice } from "@/lib/utils";
 
 export function CartDrawer() {
   const { isCartOpen, setIsCartOpen, items, updateQuantity, removeItem } = useCartStore();
@@ -69,7 +70,7 @@ export function CartDrawer() {
                           <h3 className="text-[11px] font-bold uppercase tracking-widest text-zinc-900 leading-tight pr-4">
                             {item.name}
                           </h3>
-                          <span className="text-xs font-medium text-zinc-900">${(item.price * item.quantity).toFixed(2)}</span>
+                          <span className="text-xs font-medium text-zinc-900">{formatPrice(item.price * item.quantity, item.currency)}</span>
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1">
                           {Object.entries(item.attributes || {})
@@ -118,7 +119,7 @@ export function CartDrawer() {
             <div className="flex flex-col space-y-2">
               <div className="flex justify-between items-baseline">
                 <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">Subtotal</span>
-                <span className="text-lg font-light text-zinc-900">${subtotal.toFixed(2)}</span>
+                <span className="text-lg font-light text-zinc-900">{formatPrice(subtotal, items[0]?.currency)}</span>
               </div>
               <p className="text-[9px] text-zinc-400 leading-relaxed">Shipping, taxes, and discounts are calculated at checkout.</p>
             </div>

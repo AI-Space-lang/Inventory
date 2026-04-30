@@ -20,15 +20,23 @@ export default async function ShopPage(props: {
   const sort = searchParams.sort as string | undefined;
   const search = searchParams.search as string | undefined;
 
+  // For dev: fallback seller ID if not in env
+  const SELLER_ID = process.env.NEXT_PUBLIC_SELLER_ID || 'e82085ee-ec06-4b22-9025-38fca8be50db';
+
+  // CRITICAL: We query 'products' but filter strictly by the 'seller_variants' view.
+  // This ensures we ONLY see items linked to this seller with the CORRECT converted price.
   let query = supabase.from("products").select(`
     *,
-    variants (*)
+    variants:seller_variants!inner(*)
   `);
 
   if (department) query = query.eq("department", department);
   if (subDepartment) query = query.eq("sub_department", subDepartment);
   if (categories && categories.length > 0) query = query.in("category", categories);
   if (search) query = query.ilike("name", `%${search}%`);
+  
+  // Filter by the current reseller's storefront ID
+  query = query.eq("variants.seller_id", SELLER_ID);
 
   const { data: products, error } = await query;
 
@@ -39,27 +47,43 @@ export default async function ShopPage(props: {
   // Filtering and Formatting
   let formattedProducts = (products || [])
     .map(p => {
-      // Filter variants by visibility
-      const visibleVariants = (p.variants || []).filter((v: any) => (v.attributes?.show_to_customer ?? "true") === "true");
+      // 'variants' here is actually the data from the 'seller_variants' view
+      const variantsFromView = (p as any).variants || [];
       
-      // If no variants are visible to customers, we still show the product but use all variants for price fallback
-      const priceSource = visibleVariants.length > 0 ? visibleVariants : (p.variants || []);
-      const lowestPrice = priceSource.reduce((min: number, v: any) => v.price < min ? v.price : min, priceSource[0]?.price || 0);
+      const mappedVariants = variantsFromView.map((v: any) => {
+        // Correctly identify currency symbol based on target currency
+        const curr = v.seller_currency === 'INR' ? '₹' : '$';
+        return {
+          ...v,
+          id: v.variant_id, 
+          price: Number(v.calculated_seller_price) || 0,
+          currency: curr,
+          pieces: Number(v.available_stock) || 0,
+          hold: 0
+        };
+      });
       
-      // Find colors from visible variants
+      // Calculate the lowest price using the NEW converted numbers
+      const lowestPrice = mappedVariants.length > 0 
+        ? Math.min(...mappedVariants.map((v: any) => v.price))
+        : 0;
+      
       const colorsSet = new Set<string>();
-      visibleVariants.forEach((v: any) => {
+      mappedVariants.forEach((v: any) => {
         const color = v.attributes?.Color;
         if (color && color !== "null" && String(color).trim() !== "") colorsSet.add(color);
       });
 
       return {
         ...p,
-        variants: visibleVariants,
+        variants: mappedVariants,
         lowestPrice,
         availableColors: Array.from(colorsSet)
       };
     });
+
+  // Filter out any products that somehow have no valid variants for this seller
+  formattedProducts = formattedProducts.filter(p => p.variants.length > 0);
 
   const priceParams = searchParams.price;
   const prices = priceParams ? (Array.isArray(priceParams) ? priceParams : [priceParams]) : undefined;

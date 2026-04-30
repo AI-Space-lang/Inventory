@@ -49,6 +49,7 @@ export default function UploadPage() {
 
   // Company / Auth
   const [companyId, setCompanyId] = useState<string | null>(null);
+  const [companyCurrency, setCompanyCurrency] = useState("$");
 
   // Upload Settings
   const [savedSettings, setSavedSettings] = useState<UploadSettingRecord[]>([]);
@@ -69,7 +70,7 @@ export default function UploadPage() {
 
   // Item Attributes (with Scopes)
   const [itemAttributes, setItemAttributes] = useState<ItemAttribute[]>([
-    { name: "Currency", scope: "Variant", showToCustomer: false },
+    { name: "Cost Price", scope: "Variant", showToCustomer: false },
     { name: "Price", scope: "Variant", showToCustomer: false },
     { name: "Pieces", scope: "Variant", showToCustomer: false },
     { name: "Size", scope: "Variant", showToCustomer: true },
@@ -95,11 +96,12 @@ export default function UploadPage() {
     if (user) {
       const { data: company } = await supabase
         .from('company')
-        .select('id')
+        .select('id, base_currency')
         .eq('auth_user_id', user.id)
         .single();
       if (company) {
         setCompanyId(company.id);
+        setCompanyCurrency(company.base_currency === 'INR' ? '₹' : '$');
         fetchSavedSettings(company.id);
       }
     }
@@ -404,8 +406,8 @@ export default function UploadPage() {
         // Clean up standard attributes from JSONB payloads
         const cleanBatchAttrs = { ...product.batchAttributes };
         const cleanImageAttrs = { ...product.imageAttributes };
-        delete cleanBatchAttrs['Price']; delete cleanBatchAttrs['Pieces']; delete cleanBatchAttrs['Currency'];
-        delete cleanImageAttrs['Price']; delete cleanImageAttrs['Pieces']; delete cleanImageAttrs['Currency'];
+        delete cleanBatchAttrs['Price']; delete cleanBatchAttrs['Pieces'];
+        delete cleanImageAttrs['Price']; delete cleanImageAttrs['Pieces'];
         
         // Derive which keys should be visible to customers based on the template
         const visibleKeys = itemAttributes
@@ -417,6 +419,7 @@ export default function UploadPage() {
           .from('products')
           .insert({
             upload_session_id: sessionId,
+            company_id: companyId || DEV_COMPANY_ID,
             name: product.name,
             brand: "", 
             company_name: "", 
@@ -447,25 +450,22 @@ export default function UploadPage() {
         const variantsToInsert = product.variants.map(v => {
           const priceStr = product.batchAttributes['Price'] || product.imageAttributes['Price'] || v.attributes['Price'] || v.price || "0";
           const piecesStr = product.batchAttributes['Pieces'] || product.imageAttributes['Pieces'] || v.attributes['Pieces'] || v.pieces || "0";
-          const currencyStr = product.batchAttributes['Currency'] || product.imageAttributes['Currency'] || v.attributes['Currency'] || v.currency || "$";
 
           const cleanAttributes = { ...v.attributes };
           delete cleanAttributes['Price'];
           delete cleanAttributes['Pieces'];
-          delete cleanAttributes['Currency'];
-          
+
           cleanAttributes['show_to_customer'] = String(v.showToCustomer);
           cleanAttributes['_visible_keys'] = JSON.stringify(visibleKeys);
 
           return {
             product_id: newProductId,
-            currency: currencyStr,
+            currency: companyCurrency,
             price: parseFloat(priceStr) || 0,
             pieces: parseInt(piecesStr) || 0,
             attributes: cleanAttributes
           };
         });
-
         const { error: variantsError } = await supabase
           .from('variants')
           .insert(variantsToInsert);
@@ -843,7 +843,7 @@ export default function UploadPage() {
 
                       <div className="flex-1 font-medium text-sm text-zinc-300">
                         {attr.name}
-                        {["Currency", "Price", "Pieces"].includes(attr.name) && (
+                        {["Cost Price", "Price", "Pieces"].includes(attr.name) && (
                           <span className="text-xs text-zinc-500 font-normal ml-2">(Default)</span>
                         )}
                       </div>
@@ -865,7 +865,7 @@ export default function UploadPage() {
                         />
                       )}
 
-                      {!["Currency", "Price", "Pieces"].includes(attr.name) && (
+                      {!["Cost Price", "Price", "Pieces"].includes(attr.name) && (
                         <Button variant="ghost" size="icon" className="h-8 w-8 text-zinc-500 hover:text-red-400" onClick={() => handleRemoveAttribute(idx)}>
                           <X className="h-4 w-4" />
                         </Button>

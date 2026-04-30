@@ -8,13 +8,17 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
   const params = await props.params;
   const { id } = params;
 
+  // For dev: fallback seller ID if not in env
+  const SELLER_ID = process.env.NEXT_PUBLIC_SELLER_ID || 'e82085ee-ec06-4b22-9025-38fca8be50db';
+
   const { data: product, error } = await supabase
     .from("products")
     .select(`
       *,
-      variants (*)
+      seller_variants!inner(*)
     `)
     .eq("id", id)
+    .eq("seller_variants.seller_id", SELLER_ID)
     .single();
 
   if (error || !product) {
@@ -22,16 +26,22 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
     notFound();
   }
 
-  // Filter variants marked as show_to_customer in attributes JSONB
-  const visibleVariants = (product.variants || []).filter((v: any) => {
-    // Check for show_to_customer flag inside attributes JSONB
-    const showFlag = v.attributes?.show_to_customer;
-    
-    // If show_to_customer is explicitly false, hide it.
-    // If it's not found (undefined) or true, show it.
-    return showFlag !== false;
+  // Use seller_variants instead of raw variants
+  const variants = (product as any).seller_variants || [];
+  
+  const mappedVariants = variants.map((v: any) => {
+    const curr = v.seller_currency === 'USD' ? '$' : (v.seller_currency === 'INR' ? '₹' : '$');
+    return {
+      ...v,
+      id: v.variant_id,
+      price: Number(v.calculated_seller_price) || 0,
+      currency: curr,
+      pieces: Number(v.available_stock) || 0,
+      hold: 0
+    };
   });
-  product.variants = visibleVariants;
+  
+  product.variants = mappedVariants;
 
   // Pre-process product to attach available colors based on variants
   const colorsSet = new Set<string>();

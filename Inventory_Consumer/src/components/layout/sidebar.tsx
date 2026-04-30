@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LayoutDashboard, Package, BarChart3, Upload, Users, Settings } from "lucide-react";
+import { LayoutDashboard, Package, BarChart3, Upload, Users, Settings, Share2, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -41,6 +41,12 @@ export function Sidebar({ className, onClose }: SidebarProps) {
                 Bulk Upload
               </Button>
             </Link>
+            <Link href="/connections" onClick={handleLinkClick}>
+              <Button variant="ghost" className="w-full justify-start hover:bg-zinc-800 hover:text-zinc-50 text-indigo-400">
+                <Share2 className="mr-2 h-4 w-4" />
+                Network Links
+              </Button>
+            </Link>
             <Link href="/analytics" onClick={handleLinkClick}>
               <Button variant="ghost" className="w-full justify-start hover:bg-zinc-800 hover:text-zinc-50">
                 <BarChart3 className="mr-2 h-4 w-4" />
@@ -55,14 +61,20 @@ export function Sidebar({ className, onClose }: SidebarProps) {
             </Link>
           </div>
         </div>
-        <div className="px-3 py-2 mt-auto">
-          <h2 className="mb-2 px-4 text-lg font-semibold tracking-tight">
-            Settings
+        <div className="px-3 py-2 mt-auto border-t border-zinc-900 pt-4">
+          <h2 className="mb-2 px-4 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+            Admin
           </h2>
           <div className="space-y-1">
-            <Button variant="ghost" className="w-full justify-start hover:bg-zinc-800 hover:text-zinc-50" onClick={handleLinkClick}>
+            <Link href="/settings" onClick={handleLinkClick}>
+              <Button variant="ghost" className="w-full justify-start hover:bg-zinc-800 hover:text-zinc-50">
+                <Building2 className="mr-2 h-4 w-4" />
+                Company Profile
+              </Button>
+            </Link>
+            <Button variant="ghost" className="w-full justify-start hover:bg-zinc-800 hover:text-zinc-50 opacity-50">
               <Settings className="mr-2 h-4 w-4" />
-              Configuration
+              General Config
             </Button>
           </div>
         </div>

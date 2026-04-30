@@ -7,6 +7,10 @@ export interface CartItem {
   variantId: string;
   name: string;
   price: number;
+  currency: string;
+  supplierId?: string;
+  supplierBasePrice?: number;
+  supplierCurrency?: string;
   imageUrl: string;
   quantity: number;
   attributes: Record<string, string>;

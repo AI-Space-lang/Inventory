@@ -21,6 +21,7 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [companyId, setCompanyId] = useState<string>("");
 
   // Modals state
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -48,9 +49,20 @@ export default function CustomersPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const DEV_COMPANY_ID = 'e82085ee-ec06-4b22-9025-38fca8be50db';
+      let cId = DEV_COMPANY_ID;
+      
+      if (user) {
+        const { data: comp } = await supabase.from('company').select('id').eq('auth_user_id', user.id).single();
+        if (comp) cId = comp.id;
+      }
+      setCompanyId(cId);
+
       const { data: ordersData, error: ordersError } = await supabase
         .from('orders')
-        .select('*')
+        .select('*, seller:seller_id (company_name)')
+        .or(`seller_id.eq.${cId},items.cs.[{"supplierId": "${cId}"}]`)
         .order('created_at', { ascending: false });
 
       if (ordersError) throw ordersError;
@@ -86,13 +98,22 @@ export default function CustomersPage() {
       setCustomers(Array.from(customerMap.values()));
 
       const { data: invData } = await supabase
-        .from('variants')
+        .from('seller_variants')
         .select(`
           *,
           products (name, department, category, image_url)
         `)
-        .gt('pieces', 0);
-      setInventory(invData || []);
+        .eq('seller_id', cId)
+        .gt('available_stock', 0);
+      
+      const mappedInventory = (invData || []).map((v: any) => ({
+        ...v,
+        id: v.variant_id,
+        price: v.calculated_seller_price,
+        pieces: v.available_stock,
+        currency: v.seller_currency === 'INR' ? '₹' : '$'
+      }));
+      setInventory(mappedInventory);
 
     } catch (err: any) {
       console.error("Error fetching data:", err);
@@ -349,19 +370,29 @@ export default function CustomersPage() {
         city: addresses.find(a => a.id === selectedAddressId)?.city || "",
         zip_code: addresses.find(a => a.id === selectedAddressId)?.zip_code || "",
         total_amount: totalCartAmount,
+        seller_id: companyId,
         status: 'processed',
         order_source: 'manual',
         payment_method: paymentMethod,
         amount_received: paymentMethod === 'cash' ? parseFloat(amountReceived || "0") : totalCartAmount,
+        pricing_breakdown: {
+          subtotal: totalCartAmount,
+          shipping: 0,
+          taxes: 0,
+        },
         items: cart.map(item => ({
           variantId: item.id,
+          productId: item.product_id,
           name: item.products.name,
           quantity: item.quantity,
           price: item.price,
+          currency: item.currency === '₹' ? 'INR' : 'USD',
+          supplierId: item.supplier_id,
+          supplierBasePrice: item.supplier_base_price,
+          supplierCurrency: item.supplier_currency,
           attributes: item.attributes
         }))
       };
-
       const { data: newOrder, error: orderError } = await supabase
         .from('orders')
         .insert([orderData])
@@ -387,10 +418,48 @@ export default function CustomersPage() {
     }
   };
 
-  const filteredOrders = orders.filter(o => 
-    o.order_number?.toString().includes(search) ||
-    o.customer_email.toLowerCase().includes(search.toLowerCase()) ||
-    `${o.first_name} ${o.last_name}`.toLowerCase().includes(search.toLowerCase())
+  const [activeCurrencyTab, setActiveCurrencyTab] = useState<"USD" | "INR" | "">("");
+
+  const ordersWithCurrency = useMemo(() => {
+    return orders.map(o => {
+      const isSeller = o.seller_id === companyId;
+      const items = o.items as any[];
+      let curr = 'USD';
+      if (items.length > 0) {
+        if (isSeller) {
+          curr = (items[0].currency === 'INR' || items[0].currency === '₹') ? 'INR' : 'USD';
+        } else {
+          const myItem = items.find(i => i.supplierId === companyId);
+          if (myItem) {
+            curr = (myItem.supplierCurrency === 'INR' || myItem.supplierCurrency === '₹') ? 'INR' : 'USD';
+          }
+        }
+      }
+      return { ...o, __viewerCurrency: curr };
+    });
+  }, [orders, companyId]);
+
+  const hasUSD = ordersWithCurrency.some(o => o.__viewerCurrency === 'USD');
+  const hasINR = ordersWithCurrency.some(o => o.__viewerCurrency === 'INR');
+
+  useEffect(() => {
+    if (activeTab === "orders") {
+      if (!activeCurrencyTab) {
+        if (hasUSD) setActiveCurrencyTab("USD");
+        else if (hasINR) setActiveCurrencyTab("INR");
+      } else if (activeCurrencyTab === "USD" && !hasUSD && hasINR) {
+        setActiveCurrencyTab("INR");
+      } else if (activeCurrencyTab === "INR" && !hasINR && hasUSD) {
+        setActiveCurrencyTab("USD");
+      }
+    }
+  }, [hasUSD, hasINR, activeTab, activeCurrencyTab]);
+
+  const filteredOrders = ordersWithCurrency.filter(o => 
+    (activeTab !== "orders" || o.__viewerCurrency === activeCurrencyTab) &&
+    (o.order_number?.toString().includes(search) ||
+     o.customer_email.toLowerCase().includes(search.toLowerCase()) ||
+     `${o.first_name} ${o.last_name}`.toLowerCase().includes(search.toLowerCase()))
   );
 
   const filteredCustomers = customers.filter(c => 
@@ -467,14 +536,39 @@ export default function CustomersPage() {
       </div>
 
       {activeTab === "orders" ? (
-        <Card className="bg-zinc-900/40 border-zinc-800/50 shadow-xl overflow-hidden rounded-xl">
+        <div className="space-y-4">
+          {(hasUSD || hasINR) && (
+            <div className="flex gap-2">
+              {hasUSD && (
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => setActiveCurrencyTab("USD")} 
+                  className={activeCurrencyTab === "USD" ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50 uppercase tracking-widest text-[10px] font-bold" : "bg-transparent border-zinc-800 text-zinc-500 uppercase tracking-widest text-[10px] hover:text-zinc-300 font-bold"}
+                >
+                  Sold in Dollars ($)
+                </Button>
+              )}
+              {hasINR && (
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => setActiveCurrencyTab("INR")} 
+                  className={activeCurrencyTab === "INR" ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50 uppercase tracking-widest text-[10px] font-bold" : "bg-transparent border-zinc-800 text-zinc-500 uppercase tracking-widest text-[10px] hover:text-zinc-300 font-bold"}
+                >
+                  Sold in Rupees (₹)
+                </Button>
+              )}
+            </div>
+          )}
+          <Card className="bg-zinc-900/40 border-zinc-800/50 shadow-xl overflow-hidden rounded-xl">
           <Table>
             <TableHeader className="bg-zinc-950/80">
               <TableRow className="hover:bg-transparent border-zinc-800/50">
                 <TableHead className="px-6 py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Order ID</TableHead>
                 <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Customer</TableHead>
-                <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Source</TableHead>
-                <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Value</TableHead>
+                <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Partner</TableHead>
+                <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Your Value</TableHead>
                 <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Status</TableHead>
                 <TableHead className="py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Date</TableHead>
                 <TableHead className="text-right px-6 py-4 font-semibold text-zinc-500 uppercase text-[10px] tracking-widest">Actions</TableHead>
@@ -482,55 +576,83 @@ export default function CustomersPage() {
             </TableHeader>
             <TableBody>
               {loading && orders.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center py-24 text-zinc-600">Loading history...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center py-24 text-zinc-600 animate-pulse">Syncing transactions...</TableCell></TableRow>
               ) : filteredOrders.length === 0 ? (
                 <TableRow><TableCell colSpan={7} className="text-center py-24 text-zinc-600 italic">No records found.</TableCell></TableRow>
               ) : (
-                filteredOrders.map(order => (
-                  <TableRow key={order.id} className="border-zinc-800/40 hover:bg-zinc-800/20 transition-all">
-                    <TableCell className="px-6 py-4 font-mono text-[11px] text-zinc-500">
-                      #{order.order_number?.toString().padStart(5, '0') || order.id.slice(0, 8)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-zinc-200">{order.first_name} {order.last_name}</span>
-                        <span className="text-[10px] text-zinc-500">{order.customer_email}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={cn("text-[9px] uppercase tracking-wider py-0 px-2", order.order_source === 'manual' ? "border-amber-500/20 text-amber-500" : "border-sky-500/20 text-sky-500")}>
-                        {order.order_source || 'storefront'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-semibold text-white">${order.total_amount.toFixed(2)}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={cn("text-[10px] uppercase py-0 px-2", 
-                        order.status === 'processed' ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
-                        order.status === 'shipped' ? "bg-blue-500/10 text-blue-400 border-blue-500/20" :
-                        "bg-zinc-500/10 text-zinc-400 border-zinc-500/20"
-                      )}>
-                        {order.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-zinc-500 text-[11px]">
-                      {format(new Date(order.created_at), "MMM d, yyyy")}
-                    </TableCell>
-                    <TableCell className="text-right px-6">
-                      <Button 
-                        variant="ghost" 
-                        size="sm" 
-                        className="h-8 text-zinc-400 hover:text-white rounded-md border border-zinc-800"
-                        onClick={() => handleOpenOrderDetails(order)}
-                      >
-                        View
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                filteredOrders.map(order => {
+                  const isSeller = order.seller_id === companyId;
+                  
+                  // Calculate the specific value for the current user
+                  const yourValue = isSeller ? (order.total_amount || 0) : (order.items as any[]).reduce((sum, item) => {
+                    const isMyItemAsSupplier = (item.supplierId === companyId);
+                    const price = isMyItemAsSupplier ? item.supplierBasePrice : 0;
+                    return sum + (price * item.quantity);
+                  }, 0);
+
+                  const currency = order.__viewerCurrency === 'INR' ? '₹' : '$';
+
+                  return (
+                    <TableRow key={order.id} className="border-zinc-800/40 hover:bg-zinc-800/20 transition-all">
+                      <TableCell className="px-6 py-4 font-mono text-[11px] text-zinc-500">
+                        #{order.order_number?.toString().padStart(5, '0') || order.id.slice(0, 8)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-zinc-200">{order.first_name} {order.last_name}</span>
+                          <span className="text-[10px] text-zinc-500">{order.customer_email}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {isSeller ? (
+                          <Badge variant="outline" className={cn("text-[9px] uppercase tracking-wider py-0 px-2", order.order_source === 'manual' ? "border-amber-500/20 text-amber-500" : "border-sky-500/20 text-sky-500")}>
+                            {order.order_source || 'storefront'}
+                          </Badge>
+                        ) : (
+                          <div className="flex flex-col">
+                            <span className="text-xs font-bold text-indigo-400">{(order as any).seller?.company_name || 'Storefront'}</span>
+                            <span className="text-[8px] text-zinc-600 font-bold uppercase">Reseller</span>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="font-semibold text-white">
+                         <div className="flex flex-col">
+                           <span>{currency}{yourValue.toFixed(2)}</span>
+                           <span className="text-[8px] text-zinc-600 font-bold uppercase tracking-tighter">
+                             {isSeller ? 'Your Revenue' : 'Your Payout'}
+                           </span>
+                         </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={cn("text-[10px] uppercase py-0 px-2", 
+                          order.status === 'processed' ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
+                          order.status === 'shipped' ? "bg-blue-500/10 text-blue-400 border-blue-500/20" :
+                          "bg-zinc-500/10 text-zinc-400 border-zinc-500/20"
+                        )}>
+                          {order.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-zinc-500 text-[11px]">
+                        {format(new Date(order.created_at), "MMM d, yyyy")}
+                      </TableCell>
+                      <TableCell className="text-right px-6">
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
+                          className="h-8 text-zinc-400 hover:text-white rounded-md border border-zinc-800"
+                          onClick={() => handleOpenOrderDetails(order)}
+                        >
+                          View
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </Card>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {loading && customers.length === 0 ? (
@@ -1040,7 +1162,12 @@ export default function CustomersPage() {
           <div className="p-8 bg-zinc-900/50 border-b border-zinc-900 flex justify-between items-center">
             <div className="space-y-1">
               <h2 className="text-xl font-bold tracking-tight uppercase">Order Details</h2>
-              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">#{selectedOrder?.order_number || selectedOrder?.id.slice(0, 8)} · {selectedOrder && format(new Date(selectedOrder.created_at), "MMMM d, yyyy")}</p>
+              <div className="flex items-center gap-2">
+                <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">#{selectedOrder?.order_number || selectedOrder?.id.slice(0, 8)} · {selectedOrder && format(new Date(selectedOrder.created_at), "MMMM d, yyyy")}</p>
+                {selectedOrder?.seller_id !== companyId && selectedOrder?.seller && (
+                  <Badge className="bg-indigo-500/10 text-indigo-400 border-indigo-500/20 text-[8px] uppercase px-2 py-0">Sold via {(selectedOrder as any).seller?.company_name}</Badge>
+                )}
+              </div>
             </div>
             <Button variant="ghost" size="icon" onClick={() => setIsOrderDetailsModalOpen(false)} className="rounded-xl hover:bg-zinc-800">
               <X className="w-5 h-5" />
@@ -1081,25 +1208,37 @@ export default function CustomersPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(selectedOrder?.items as any[])?.map((item, idx) => (
-                      <TableRow key={idx} className="border-zinc-900 hover:bg-zinc-900/20">
-                        <TableCell className="py-4">
-                          <p className="text-xs font-bold text-zinc-200 uppercase tracking-tight">{item.name}</p>
-                          <div className="flex flex-wrap gap-1.5 mt-2">
-                            {Object.entries(item.attributes || {})
-                              .filter(([k, v]) => v !== null && v !== "" && !['_visible_keys', 'show_to_customer'].includes(k))
-                              .map(([k, v]) => (
-                                <span key={k} className="inline-flex items-center px-2 py-0.5 rounded text-[8px] font-bold bg-zinc-900 border border-zinc-800 text-zinc-500 uppercase tracking-tighter">
-                                  {k}: {String(v)}
-                                </span>
-                              ))}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center font-mono text-xs text-zinc-400">{item.quantity}</TableCell>
-                        <TableCell className="text-right font-mono text-xs text-zinc-400">${item.price}</TableCell>
-                        <TableCell className="text-right font-bold text-xs text-white">${(item.price * item.quantity).toFixed(2)}</TableCell>
-                      </TableRow>
-                    ))}
+                    {(selectedOrder?.items as any[])?.map((item, idx) => {
+                      const isSeller = selectedOrder.seller_id === companyId;
+                      const isSupplierForThisItem = item.supplierId === companyId;
+                      
+                      // Priority: If I am the reseller, I see the sold price.
+                      const displayPrice = isSeller ? item.price : (isSupplierForThisItem ? item.supplierBasePrice : item.price);
+                      const displayCurrency = (isSeller ? item.currency : (isSupplierForThisItem ? item.supplierCurrency : item.currency)) === 'INR' ? '₹' : '$';
+
+                      return (
+                        <TableRow key={idx} className="border-zinc-900 hover:bg-zinc-900/20">
+                          <TableCell className="py-4">
+                            <p className="text-xs font-bold text-zinc-200 uppercase tracking-tight">{item.name}</p>
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {Object.entries(item.attributes || {})
+                                .filter(([k, v]) => v !== null && v !== "" && !['_visible_keys', 'show_to_customer'].includes(k))
+                                .map(([k, v]) => (
+                                  <span key={k} className="inline-flex items-center px-2 py-0.5 rounded text-[8px] font-bold bg-zinc-900 border border-zinc-800 text-zinc-500 uppercase tracking-tighter">
+                                    {k}: {String(v)}
+                                  </span>
+                                ))}
+                            </div>
+                            {isSupplierForThisItem && !isSeller && (
+                               <Badge variant="outline" className="mt-2 text-[7px] border-indigo-500/20 text-indigo-400 uppercase">Resold by Partner</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center font-mono text-xs text-zinc-400">{item.quantity}</TableCell>
+                          <TableCell className="text-right font-mono text-xs text-zinc-400">{displayCurrency}{displayPrice}</TableCell>
+                          <TableCell className="text-right font-bold text-xs text-white">{displayCurrency}{(displayPrice * item.quantity).toFixed(2)}</TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -1126,12 +1265,38 @@ export default function CustomersPage() {
                     </Badge>
                   </div>
                </div>
-               <div className="text-right space-y-2">
-                 <p className="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.2em]">Grand Total</p>
-                 <p className="text-4xl font-bold text-white italic tabular-nums leading-none">${selectedOrder?.total_amount.toFixed(2)}</p>
-                 <div className="flex items-center justify-end gap-2 text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span className="text-[10px] font-bold uppercase tracking-widest">Settled</span>
+               <div className="text-right space-y-3 w-48">
+                 {selectedOrder?.pricing_breakdown && selectedOrder.seller_id === companyId && (
+                   <div className="space-y-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest border-b border-zinc-800 pb-3 mb-3">
+                     <div className="flex justify-between">
+                       <span>Subtotal</span>
+                       <span className="text-zinc-300">{(selectedOrder as any)?.__viewerCurrency === 'INR' ? '₹' : '$'}{(selectedOrder.pricing_breakdown.subtotal || 0).toFixed(2)}</span>
+                     </div>
+                     <div className="flex justify-between">
+                       <span>Shipping</span>
+                       <span className="text-zinc-300">{(selectedOrder as any)?.__viewerCurrency === 'INR' ? '₹' : '$'}{(selectedOrder.pricing_breakdown.shipping || 0).toFixed(2)}</span>
+                     </div>
+                     <div className="flex justify-between">
+                       <span>Estimated taxes</span>
+                       <span className="text-zinc-300">{(selectedOrder as any)?.__viewerCurrency === 'INR' ? '₹' : '$'}{(selectedOrder.pricing_breakdown.taxes || 0).toFixed(2)}</span>
+                     </div>
+                   </div>
+                 )}
+                 <div className="space-y-2">
+                   <p className="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.2em]">
+                     {selectedOrder?.seller_id === companyId ? "Order Total" : "Payout Value"}
+                   </p>
+                   <p className="text-4xl font-bold text-white italic tabular-nums leading-none">
+                      {(selectedOrder as any)?.__viewerCurrency === 'INR' ? '₹' : '$'}
+                      {selectedOrder?.seller_id === companyId 
+                        ? (selectedOrder.total_amount || 0).toFixed(2)
+                        : (selectedOrder?.items as any[])?.reduce((sum, item) => sum + (item.supplierBasePrice * item.quantity), 0).toFixed(2)
+                      }
+                   </p>
+                   <div className="flex items-center justify-end gap-2 text-emerald-400 pt-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="text-[10px] font-bold uppercase tracking-widest">Settled</span>
+                   </div>
                  </div>
                </div>
             </div>

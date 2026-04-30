@@ -76,7 +76,7 @@ export function ProductGrid({ products }: { products: any[] }) {
                 {product.name}
               </h3>
               <p className="text-[11px] sm:text-xs text-zinc-600 font-medium">
-                ${product.lowestPrice.toFixed(2)}
+                {product.variants[0]?.currency || '$'}{product.lowestPrice.toFixed(2)}
               </p>
             </div>
           </div>

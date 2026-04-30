@@ -51,8 +51,33 @@ export default function InventoryPage() {
   const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const [filters, setFilters] = useState({ department: "all", sub_department: "all", category: "all", sub_category: "all" });
   const [variantAttrFilters, setVariantAttrFilters] = useState<Record<string, string>>({});
+  const [companyCurrency, setCompanyCurrency] = useState("$");
 
-  useEffect(() => { fetchInventory(); }, []);
+  useEffect(() => { 
+    fetchInventory();
+    fetchCompanyCurrency();
+  }, []);
+
+  const fetchCompanyCurrency = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const DEV_COMPANY_ID = 'e82085ee-ec06-4b22-9025-38fca8be50db';
+      let cId = DEV_COMPANY_ID;
+      if (user) {
+        const { data: company } = await supabase.from('company').select('id, base_currency').eq('auth_user_id', user.id).single();
+        if (company) {
+          setCompanyCurrency(company.base_currency === 'INR' ? '₹' : '$');
+        }
+      } else {
+        const { data: company } = await supabase.from('company').select('base_currency').eq('id', DEV_COMPANY_ID).single();
+        if (company) {
+          setCompanyCurrency(company.base_currency === 'INR' ? '₹' : '$');
+        }
+      }
+    } catch (e) {
+      console.error("Error fetching company currency:", e);
+    }
+  };
 
   const fetchInventory = async () => {
     setLoading(true);
@@ -186,18 +211,20 @@ export default function InventoryPage() {
 
   // Aggregated summary for filtered products
   const summary = useMemo(() => {
-    let remaining = 0, sold = 0, revenue = 0, held = 0;
-    const curr = filteredProducts[0]?.variants?.[0]?.currency || "$";
+    let remaining = 0, sold = 0, revenue = 0, profit = 0, held = 0;
     filteredProducts.forEach((p) => {
       (p.variants || []).forEach((v) => {
         remaining += (v.pieces || 0) - (v.hold || 0);
-        sold += v.sold || 0;
-        revenue += v.price * (v.sold || 0);
+        const qtySold = v.sold || 0;
+        sold += qtySold;
+        revenue += v.price * qtySold;
+        const costPrice = Number(v.attributes?.['Cost Price']) || 0;
+        profit += (v.price - costPrice) * qtySold;
         held += v.hold || 0;
       });
     });
-    return { remaining, sold, revenue, held, currency: curr };
-  }, [filteredProducts]);
+    return { remaining, sold, revenue, profit, held, currency: companyCurrency };
+  }, [filteredProducts, companyCurrency]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -249,7 +276,7 @@ export default function InventoryPage() {
       </div>
 
       {/* Summary */}
-      <SummaryCards totalRemaining={summary.remaining} totalSold={summary.sold} totalRevenue={summary.revenue} totalHeld={summary.held} currency={summary.currency} />
+      <SummaryCards totalRemaining={summary.remaining} totalSold={summary.sold} totalRevenue={summary.revenue} totalProfit={summary.profit} totalHeld={summary.held} currency={summary.currency} />
 
       {/* Filters */}
       <FilterBar
@@ -294,7 +321,7 @@ export default function InventoryPage() {
                   const showAll = showAllVariants.has(product.id);
                   const visibleVariants = showAll ? product.variants : product.variants.slice(0, VARIANTS_PREVIEW);
                   const hasMore = product.variants.length > VARIANTS_PREVIEW;
-                  const currency = product.variants[0]?.currency || "$";
+                  const currency = companyCurrency;
 
                   return (
                     <React.Fragment key={product.id}>
@@ -351,7 +378,7 @@ export default function InventoryPage() {
                             <div className="inv-variant-row inv-variant-row-header">
                               <span>Details</span><span className="text-center">Price</span>
                               <span className="text-center">Available</span><span className="text-center">Hold</span>
-                              <span className="text-center">Sold</span><span className="text-right">Revenue</span>
+                              <span className="text-center">Sold</span><span className="text-right">Revenue</span><span className="text-right text-emerald-500">Profit</span>
                               <span className="text-center">Actions</span>
                             </div>
 
@@ -367,7 +394,7 @@ export default function InventoryPage() {
                                      <span key={k} className="inv-attr-chip"><span className="inv-attr-key">{k}:</span><span className="inv-attr-val">{val}</span></span>
                                    ))}
                                  </div>
-                                <span className="text-center text-zinc-300">{v.currency}{v.price.toFixed(2)}</span>
+                                <span className="text-center text-zinc-300">{currency}{v.price.toFixed(2)}</span>
                                 <span className="text-center">
                                   <span className={`inv-stock-badge ${(v.pieces - (v.hold || 0)) > 5 ? "in-stock" : (v.pieces - (v.hold || 0)) > 0 ? "low-stock" : "out-of-stock"}`}>
                                     {v.pieces - (v.hold || 0)}
@@ -377,7 +404,8 @@ export default function InventoryPage() {
                                   {(v.hold || 0) > 0 ? <span className="inv-hold-badge"><PauseCircle className="w-3 h-3" />{v.hold}</span> : <span className="text-zinc-600">0</span>}
                                 </span>
                                 <span className="text-center text-emerald-400 font-semibold">{v.sold || 0}</span>
-                                <span className="text-right font-bold text-white">{v.currency}{(v.price * (v.sold || 0)).toFixed(2)}</span>
+                                <span className="text-right font-bold text-white">{currency}{(v.price * (v.sold || 0)).toFixed(2)}</span>
+                                <span className="text-right font-bold text-emerald-500">{currency}{((v.price - (Number(v.attributes?.['Cost Price']) || 0)) * (v.sold || 0)).toFixed(2)}</span>
                                   <div className="inv-hold-actions flex justify-center w-full mt-2 md:mt-0">
                                     <button className="inv-hold-btn hold" onClick={(e) => { e.stopPropagation(); setHoldModal(v); }} disabled={v.pieces === 0}>
                                       <PauseCircle className="w-3 h-3" />Hold

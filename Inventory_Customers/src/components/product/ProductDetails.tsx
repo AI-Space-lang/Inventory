@@ -70,6 +70,7 @@ export function ProductDetails({ product, variants }: { product: any, variants: 
   const overallInStock = formattedVariants.some(v => v.inStock);
   
   const price = selectedVariant?.price || variants[0]?.price || 0;
+  const currencySymbol = selectedVariant?.currency || variants[0]?.currency || '$';
   const inStock = selectedVariant?.inStock || false;
 
   const handleAddToCart = () => {
@@ -81,6 +82,10 @@ export function ProductDetails({ product, variants }: { product: any, variants: 
       variantId: selectedVariant.id,
       name: product.name,
       price: selectedVariant.price,
+      currency: selectedVariant.currency || '$',
+      supplierId: selectedVariant.supplier_id,
+      supplierBasePrice: selectedVariant.supplier_base_price,
+      supplierCurrency: selectedVariant.supplier_currency,
       imageUrl: product.image_url,
       quantity: 1,
       attributes: selectedVariant.attributes || {},
@@ -159,7 +164,7 @@ export function ProductDetails({ product, variants }: { product: any, variants: 
               {product.name}
             </h1>
             <div className="text-xl sm:text-2xl font-light text-zinc-500">
-              ${price.toFixed(2)}
+              {currencySymbol}{price.toFixed(2)}
             </div>
           </header>
 

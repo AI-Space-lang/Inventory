@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
+import { formatPrice } from "@/lib/utils";
 
 export default function CheckoutPage() {
   const { items, clearCart } = useCartStore();
@@ -68,6 +69,7 @@ export default function CheckoutPage() {
   if (!isMounted) return null;
 
   const subtotal = items.reduce((acc, item) => acc + item.price * item.quantity, 0);
+  const currentCurrency = items[0]?.currency || 'USD';
   const shipping = subtotal > 0 ? 15 : 0;
   const taxes = subtotal * 0.08;
   const total = subtotal + shipping + taxes;
@@ -90,6 +92,7 @@ export default function CheckoutPage() {
 
     try {
       // 1. Collect Form Data
+      const SELLER_ID = process.env.NEXT_PUBLIC_SELLER_ID || 'e82085ee-ec06-4b22-9025-38fca8be50db';
       const formData = new FormData(form);
       const orderData = {
         customer_email: formData.get('email') as string,
@@ -100,12 +103,22 @@ export default function CheckoutPage() {
         city: formData.get('city') as string,
         zip_code: formData.get('zip') as string,
         total_amount: total,
+        seller_id: SELLER_ID,
+        pricing_breakdown: {
+          subtotal,
+          shipping,
+          taxes
+        },
         items: items.map(item => ({
           productId: item.productId,
           variantId: item.variantId,
           name: item.name,
           quantity: item.quantity,
           price: item.price,
+          currency: item.currency,
+          supplierId: item.supplierId,
+          supplierBasePrice: item.supplierBasePrice,
+          supplierCurrency: item.supplierCurrency,
           attributes: item.attributes
         })),
         status: 'processed'
@@ -294,7 +307,7 @@ export default function CheckoutPage() {
                         ))}
                       <p className="text-zinc-500 text-xs mt-1">Qty: {item.quantity}</p>
                     </div>
-                    <p className="font-medium text-sm">${(item.price * item.quantity).toFixed(2)}</p>
+                    <p className="font-medium text-sm">{formatPrice(item.price * item.quantity, item.currency)}</p>
                   </div>
                 );
               })}
@@ -305,15 +318,15 @@ export default function CheckoutPage() {
             <div className="space-y-2 text-sm text-zinc-600 mb-4">
               <div className="flex justify-between">
                 <span>Subtotal</span>
-                <span>${subtotal.toFixed(2)}</span>
+                <span>{formatPrice(subtotal, currentCurrency)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Shipping</span>
-                <span>${shipping.toFixed(2)}</span>
+                <span>{formatPrice(shipping, currentCurrency)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Estimated taxes</span>
-                <span>${taxes.toFixed(2)}</span>
+                <span>{formatPrice(taxes, currentCurrency)}</span>
               </div>
             </div>
             
@@ -321,7 +334,7 @@ export default function CheckoutPage() {
             
             <div className="flex justify-between font-medium text-lg text-zinc-900 mb-8">
               <span>Total</span>
-              <span>${total.toFixed(2)}</span>
+              <span>{formatPrice(total, currentCurrency)}</span>
             </div>
 
             <Button 
@@ -330,7 +343,7 @@ export default function CheckoutPage() {
               disabled={isCheckingStock || isProcessing || Object.keys(unavailableItems).length > 0}
               className="w-full bg-zinc-900 text-white hover:bg-zinc-800 rounded-none h-12 uppercase tracking-widest text-xs disabled:bg-zinc-400"
             >
-              {isCheckingStock ? "Checking Stock..." : isProcessing ? "Processing..." : Object.keys(unavailableItems).length > 0 ? "Items Unavailable" : `Pay $${total.toFixed(2)}`}
+              {isCheckingStock ? "Checking Stock..." : isProcessing ? "Processing..." : Object.keys(unavailableItems).length > 0 ? "Items Unavailable" : `Pay ${formatPrice(total, currentCurrency)}`}
             </Button>
           </div>
         </div>
